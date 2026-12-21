@@ -1,0 +1,52 @@
+name: daily-seoul-jobs
+
+on:
+  schedule:
+    - cron: "0 22 * * *"   # 매일 07:00 (한국시간). GitHub 사정으로 몇 분~수십 분 늦을 수 있습니다.
+  workflow_dispatch:        # Actions 탭의 'Run workflow' 버튼으로 수동 실행
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 패키지 설치
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: 공고 수집
+        run: python fetch_jobs.py
+        env:
+          # 이메일을 받고 싶을 때만 Settings > Secrets and variables > Actions 에 등록하세요 (없으면 이메일 생략)
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+
+      - name: 점검용 파일 보관 (포털 화면 저장본)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: debug/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: 결과 저장
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || git commit -m "update $(date -u +%F)"
+          git push
